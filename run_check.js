@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // APB SLA & Tag Checker - unattended version.
 // Uses the exact same rules as the browser tool (core.js is copied from it unchanged)
-// and writes ONE CSV for the client.
+// and writes ONE CSV for the client. With --full it also writes every file the HTML offers for download
+// (html_export.js, whose builders are copied unchanged from the HTML).
 //
 // Usage:
 //   node run_check.js <extract.xlsx|.csv|folder> [more files...] [options]
@@ -13,6 +14,9 @@
 //   --asof "YYYY-MM-DD HH:MM:SS"   check time (default: latest timestamp in each file, same as the tool)
 //   --from YYYY-MM-DD --to YYYY-MM-DD   only tickets created in this range
 //   --latest              with a folder, use only the most recently modified extract
+//   --full                also write every file the HTML tool offers (reports .xlsx, update files, SQL, Python scripts)
+//   --cm-id <digits>      cm_id for the SQL and Python files (default 1000295, as in the HTML)
+//   --include-gap         same as the HTML's "Include due dates that depend on days after the holiday list" box
 'use strict';
 const fs = require('fs'), path = require('path'), XLSX = require('xlsx');
 const C = require('./core.js');
@@ -27,6 +31,9 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--from') opt.from = argv[++i];
   else if (a === '--to') opt.to = argv[++i];
   else if (a === '--latest') opt.latest = true;
+  else if (a === '--full') opt.full = true;
+  else if (a === '--cm-id') opt.cmId = argv[++i];
+  else if (a === '--include-gap') opt.includeGap = true;
   else opt.inputs.push(a);
 }
 if (!opt.inputs.length) { console.error('Give at least one extract file or folder.'); process.exit(2); }
@@ -77,7 +84,7 @@ for (const f of files) {
   }
   const { out, asof: a } = C.analyze(use, cal, asof);
   const name = path.basename(f).replace(/\.(xlsx?|csv)$/i, '');
-  out.forEach(o => { o.src = name; });
+  out.forEach(o => { o.src = name; o.asof = a; }); // as the HTML does: the update files keep each record's result from the file checked last
   results.push({ name, out, asof: a, s: C.summarize(out) });
   console.log(`${name}: ${out.length} tickets checked as of ${fmt(a)}`);
 }
@@ -105,3 +112,11 @@ const T = results.reduce((a, r) => { for (const k in r.s) a[k] = (a[k] || 0) + r
 console.log(`\nWrote ${outFile} (${rowsOut.length} rows)`);
 console.log(`Tickets ${T.tickets} | any issue ${T.any} | due date wrong ${T.due} | Complaint tag wrong ${T.tag} (add ${T.tagAdd}, remove ${T.tagRemove}, date ${T.tagEarly}) | RBI tag wrong ${T.rbi} (add ${T.rbiAdd}, remove ${T.rbiRemove}, early ${T.rbiEarly}) | RBI not yet due ${T.notYet}`);
 if (cal.lastSunday !== null) { const g = all.filter(o => C.dayOf(o.expDue) > cal.lastSunday).length; if (g) console.log(`WARNING: ${g} BRD due dates fall after ${fmt(cal.lastSunday * DAY).slice(0, 10)}, the last Sunday in the holiday list. Update the holiday list.`); }
+
+// ---- --full: every file the HTML offers for download (reports, update files, SQL, Python) ----
+if (opt.full) {
+  const X = require('./html_export.js').exportAll({ results, cal, cmId: opt.cmId || '1000295', includeGap: !!opt.includeGap, outDir: opt.out });
+  const u = X.counts.upd, s = X.counts.sql;
+  console.log(`HTML files: ${X.written.length} written under ${opt.out} | update rows: due ${u.due}, tag ${u.tag}, remove ${u.remove}, fix ${u.fix}, duplicate ${u.dup} | SQL: ${s.due} due date, ${s.del} removal` + (X.counts.conflicts ? ` | ${X.counts.conflicts} Case Id(s) left out of the upload sheets (records disagree)` : ''));
+  for (const w of X.written) console.log('  ' + w);
+}

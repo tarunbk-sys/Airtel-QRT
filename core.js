@@ -480,4 +480,4 @@ function parseCSV(text) {
   const head = rows.shift() || [];
   return rows.map(r => { const o = {}; head.forEach((h, i) => { o[h.trim()] = r[i] === '' || r[i] === undefined ? null : r[i]; }); return o; });
 }
-module.exports = { DEFAULT_HOL, toMs, fmt, parseHolidays, masterToText, makeCalendar, analyze, summarize, breakdown, parseCSV, KEEP, DATE_COLS, REQUIRED, NEW_COLS, ASOF_COLS, DAY, dayOf };
+module.exports = { DEFAULT_HOL, toMs, fmt, parseHolidays, masterToText, makeCalendar, analyze, summarize, breakdown, parseCSV, KEEP, DATE_COLS, REQUIRED, NEW_COLS, ASOF_COLS, DAY, dayOf, updateFiles, sqlFiles, pyScript, latestRecords };

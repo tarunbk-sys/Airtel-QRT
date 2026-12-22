@@ -14,10 +14,32 @@ const csv = fs.existsSync('output') ? fs.readdirSync('output').filter(f => f.end
 const E = process.env, build = `${E.JOB_NAME || 'APB SLA check'} #${E.BUILD_NUMBER || '?'}`;
 const link = E.BUILD_URL ? (csv ? `${E.BUILD_URL}artifact/output/${encodeURIComponent(csv)}` : E.BUILD_URL) : '';
 
+// Reason breakdown read from the report itself: how many tickets sit under each reason, per check (top 6 each).
+function breakdownLines() {
+  try {
+    if (!csv) return [];
+    const rows = require('./core.js').parseCSV(fs.readFileSync(path.join('output', csv), 'utf8'));
+    const out = [];
+    for (const [label, col] of [['Due date', 'Due Date Reason'], ['Complaint tag', 'Complaint Tag Reason'], ['RBI tag', 'RBI Tag Reason']]) {
+      const m = new Map();
+      for (const r of rows) {
+        const v = r[col]; if (!v) continue;
+        const i = v.indexOf(': '), c = (i > 0 ? v.slice(0, i) : v).trim();
+        m.set(c, (m.get(c) || 0) + 1);
+      }
+      if (!m.size) continue;
+      out.push('', `*${label}*`);
+      for (const [c, n] of [...m].sort((a, b) => b[1] - a[1]).slice(0, 6)) out.push(`• ${c}: ${n.toLocaleString('en-US')}`);
+    }
+    return out;
+  } catch (e) { return ['', `(reason breakdown unavailable: ${e.message})`]; }
+}
+
 let text;
 if (status === 'success') {
   const used = pick(/ tickets checked as of /), wrote = pick(/^Wrote /), totals = pick(/^Tickets /), warns = log.filter(l => l.startsWith('WARNING'));
-  text = [`✅ *APB SLA & Tag Check done* (${build})`, used, totals, wrote && `Report: ${csv || wrote}`, link && `Download: ${link}`, ...warns.map(w => `⚠️ ${w}`)].filter(Boolean).join('\n');
+  text = [`✅ *APB SLA & Tag Check done* (${build})`, used, totals, ...breakdownLines(), '', wrote && `Report: ${csv || wrote}`, link && `Download: ${link}`, E.BUILD_URL && `All files (Excel reports, update files, SQL, Python): ${E.BUILD_URL}artifact/output/`, ...warns.map(w => `⚠️ ${w}`)].filter(x => x !== undefined && x !== null && x !== false).join('\n');
+  if (text.length > 3900) text = text.slice(0, 3850) + '\n… (message shortened; see the report)\n' + (link ? `Download: ${link}` : '');
 } else {
   text = [`❌ *APB SLA & Tag Check FAILED* (${build})`, log.length ? '```\n' + log.slice(-12).join('\n') + '\n```' : 'No output captured; open the build log.', E.BUILD_URL && `Build: ${E.BUILD_URL}console`].filter(Boolean).join('\n');
 }
