@@ -1,30 +1,107 @@
-APB SLA & Tag Checker - command-line version (one CSV per run)
+APB SLA & Tag Checker - automated workflow
+==========================================
 
-Same rules as the browser tool: core.js is its logic copied unchanged, including the APB holiday master.
+What it replaces
+----------------
+  Before:  S3 report  ->  emailed to a person  ->  person opens the HTML tool, uploads the CSV, clicks Run
+           ->  person downloads the report and update files
+  Now:     Jenkins does the same thing on a schedule, with the same rules and the same output files.
 
-Setup once (needs Node.js 18 or newer):
-    npm install
 
-Run:
-    node run_check.js "C:\APB\extracts" --latest --issues-only
-        newest extract in the folder -> output\APB_SLA_Tag_Check_Issues_YYYYMMDD.csv
-    node run_check.js extract.xlsx
-        every ticket, with Correct/Incorrect on each row
+Workflow
+--------
 
-Options:
-    --issues-only        only tickets with an issue (leave it out for every ticket)
-    --latest             with a folder, use only the newest file
-    --out <dir>          output folder (default: output)
-    --holidays <file>    holiday master .xlsx (Enabled = Yes rows) or a .txt list
-    --asof "YYYY-MM-DD HH:MM:SS"     check time (default: latest timestamp in the file)
-    --from YYYY-MM-DD --to YYYY-MM-DD   created-date filter (default: whole extract)
-    --full               also write every file the HTML offers for download, identical to the HTML:
-                         reports/  Report with Reasons .xlsx (100,000-row parts) and Issues only .xlsx
-                         updates/  due date, tag corrections, tag removal, tag fix, duplicate tags .xlsx
-                         sql/      due date update and tag removal .sql, plus notes
-                         python/   correction script with the rows built in, and the per-action scripts
-    --cm-id <digits>     cm_id for the SQL and Python files (default 1000295, as in the HTML)
-    --include-gap        same as the HTML's "include due dates after the holiday list" box
+   +---------------------------+
+   |  Kapture report engine    |
+   |  writes Airtel QRT report |
+   +-------------+-------------+
+                 |  new CSV in a dated folder
+                 v
+   +---------------------------+
+   |  AWS S3                   |
+   |  custom_report/1000295/   |
+   |    yyyy-mm-dd/            |
+   +-------------+-------------+
+                 ^
+                 |  read only
+                 |
+ ================|=======================================================
+  JENKINS        |      runs at 8 AM, 12 PM, 3 PM, 6 PM, 8 PM (IST)
+                 |
+   +-------------+-------------+
+   | 1. Start                  |   a temporary Kubernetes pod is created
+   +-------------+-------------+
+                 v
+   +---------------------------+
+   | 2. Get the tool           |   latest code from the GitHub repo
+   +-------------+-------------+
+                 v
+   +---------------------------+
+   | 3. Fetch the report       |   newest date folder that has an
+   |                           |   Airtel_QRT_Report file -> newest file
+   +-------------+-------------+
+                 v
+   +---------------------------+
+   | 4. Run the check          |   same rules as the HTML tool:
+   |                           |   - due date (Folder SLA + holiday list)
+   |                           |   - Complaint tag
+   |                           |   - RBI Reportable tag
+   |                           |   - duplicate / misplaced tags
+   +-------------+-------------+
+                 v
+   +---------------------------+
+   | 5. Create the files       |   the same files as the HTML buttons
+   +-------------+-------------+
+                 v
+   +---------------------------+
+   | 6. Save in Jenkins        |   every file kept with the build
+   +-------------+-------------+   (last 60 runs)
+                 |
+ ================|=======================================================
+                 |
+       +---------+----------+
+       v                    v
+ +-------------+     +--------------------+
+ | Google Chat |     | Email (optional)   |
+ | summary,    |     | zip: CSV report,   |
+ | reasons,    |     | update files, SQL, |
+ | links       |     | Python scripts     |
+ +-------------+     +--------------------+
 
-The built-in holiday list ends 26-Jan-2027. Load the 2027 master with --holidays before then.
-The script warns when due dates fall after the list.
+  If any step fails: Chat (and email) get a failure message with the link to the log.
+  The pod is deleted after every run. No ticket data is changed - the tool only reports.
+
+
+Files each run creates (same as the HTML tool)
+----------------------------------------------
+  Issues report (CSV)        every ticket with a problem, with the reason
+  Report with Reasons        Excel: Summary, Issue Breakdown, Report sheets (split every 100,000 rows)
+  Issues only                Excel: Summary, Issue Breakdown, Report sheets
+  Update files               Excel: due date, tag corrections, tag removal, tag fix, duplicate tags
+  SQL files                  due date update and tag removal, plus notes
+  Python scripts             correction script with the rows built in, and one script per action
+
+
+Where the results go
+--------------------
+  Google Chat     totals, reasons with ticket counts, links to the report and all files
+  Email           one zip (about 8 MB) - only if recipients are set
+  Jenkins         all files, including the large Excel reports (about 150 MB for a full extract)
+
+
+What it needs (set up once by the Jenkins admin)
+------------------------------------------------
+  GitHub access   to read the tool repo
+  AWS access      read only, on custom_report/1000295/
+  Chat webhook    for the Google Chat space
+  Email           email plugin and mail server in Jenkins (only for email)
+  Memory          a pod with 8-12 GB
+
+
+Things to keep in mind
+----------------------
+  - If no new report has arrived since the last run, the same report is checked again.
+  - The check time is the latest time inside the report, not the time Jenkins runs.
+  - The built-in holiday list ends on 26-Jan-2027 (no weekends after 27-Dec-2026).
+    Load the 2027 holiday master before then, or due dates will be wrong.
+  - The HTML tool still works for one-off manual checks; both give the same results.
