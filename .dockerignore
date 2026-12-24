@@ -1,0 +1,7 @@
+*
+!package.json
+!package-lock.json
+!core.js
+!run_check.js
+!html_export.js
+!notify_chat.js

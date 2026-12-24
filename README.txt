@@ -89,13 +89,22 @@ Where the results go
   Jenkins         all files, including the large Excel reports (about 150 MB for a full extract)
 
 
-What it needs (set up once by the Jenkins admin)
-------------------------------------------------
+What it needs (set up once)
+---------------------------
   GitHub access   to read the tool repo
-  AWS access      read only, on custom_report/1000295/
-  Chat webhook    for the Google Chat space
+  AWS access      read only, on custom_report/1000295/ - an IAM role on the pod's
+                  service account, so no AWS keys are stored anywhere
+  Chat webhook    a Kubernetes Secret in the Jenkins agent namespace, read by the pod
+                  (not stored in Jenkins or in this repo)
   Email           email plugin and mail server in Jenkins (only for email)
   Memory          a pod with 8-12 GB
+
+Docker image (optional)
+-----------------------
+  The Dockerfile packs the tool with everything it needs (Node 20, the xlsx library,
+  AWS CLI, Python 3, IST time). Running the image runs the check on the newest file
+  in input/ and writes every HTML download file to output/.
+  After a code change the image has to be built and pushed again.
 
 
 Things to keep in mind
